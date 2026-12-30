@@ -9,9 +9,18 @@ wheels/
 # Virtual environments
 .venv
 
-# Local financial data - never commit
+# Financial data - never commit. The database lives in ~/.networthtracker, outside this
+# repo; these patterns are a second line of defence for exports and bank statements.
 data/
 *.db
+*.db-*
+*.sqlite*
+*.csv
+*.xls
+*.xlsx
+*.ofx
+*.qfx
+*.qbo
 
 # Tooling
 .pytest_cache/

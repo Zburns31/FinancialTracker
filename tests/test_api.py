@@ -47,3 +47,61 @@ def test_deleting_account_keeps_history(client):
     client.delete(f"/api/accounts/{acct}")
     assert client.get("/api/summary").json()["accounts"] == []
     assert len(client.get("/api/snapshots").json()["totals"]) == 1
+
+
+def test_default_database_is_outside_the_repo():
+    from pathlib import Path
+
+    from networthtracker import db
+
+    repo = Path(__file__).resolve().parents[1]
+    assert repo not in db.DEFAULT_DB_PATH.resolve().parents
+
+
+def test_missing_price_is_valued_at_cost(client):
+    acct = client.post("/api/accounts", json={"name": "Work", "type": "Company Shares"}).json()["id"]
+    client.post("/api/holdings", json={"account_id": acct, "symbol": "ACME", "quantity": 10, "avg_cost": 12})
+    client.post("/api/holdings", json={"account_id": acct, "symbol": "DEAD", "quantity": 10, "avg_cost": 5, "price": 0})
+    s = client.get("/api/summary").json()
+    assert s["total_value"] == pytest.approx(120)  # an explicit 0 is respected
+    assert s["accounts"][0]["holdings"][0]["price_updated"] is None
+
+
+def test_refresh_updates_prices_and_rejects_currency_mismatch(client, monkeypatch):
+    from networthtracker import prices
+
+    quotes = {"XEQT.TO": (40.0, "CAD"), "AAPL": (200.0, "USD"), "USDCAD=X": (1.5, "CAD")}
+    monkeypatch.setattr(prices, "fetch_quote", quotes.get)
+    acct = client.post("/api/accounts", json={"name": "TFSA", "type": "TFSA"}).json()["id"]
+    base = {"account_id": acct, "quantity": 10, "avg_cost": 30, "auto_price": True}
+    client.post("/api/holdings", json={**base, "symbol": "XEQT.TO"})
+    client.post("/api/holdings", json={**base, "symbol": "AAPL"})  # defaults to CAD: wrong
+    client.post("/api/holdings", json={**base, "symbol": "NOPE", "currency": "USD"})
+    r = client.post("/api/prices/refresh").json()
+    assert r["updated"] == ["XEQT.TO"]
+    assert r["failed"] == ["AAPL (quoted in USD, but entered as CAD)", "NOPE"]
+    s = client.get("/api/summary").json()
+    assert s["usdcad"] == 1.5
+    assert s["total_value"] == pytest.approx(400 + 300 + 300 * 1.5)
+
+
+def test_foreign_host_and_external_content_blocked(client):
+    assert client.get("/api/summary", headers={"host": "evil.example"}).status_code == 400
+    assert "default-src 'self'" in client.get("/").headers["content-security-policy"]
+    assert "//" not in client.get("/").text.replace("http://www.w3.org", "")
+
+
+def test_demo_seeds_its_own_database_only(client, tmp_path, monkeypatch):
+    from networthtracker import db, demo
+
+    with pytest.raises(RuntimeError):
+        demo.seed()  # pointed at a non-demo database
+    assert client.get("/api/summary").json()["accounts"] == []
+    assert client.get("/api/meta").json()["demo"] is False
+
+    monkeypatch.setattr(demo, "DEMO_DB_PATH", tmp_path / "demo.db")
+    monkeypatch.setattr(db, "DB_PATH", (tmp_path / "demo.db").resolve())
+    demo.seed()
+    demo.seed()  # rebuilding is safe
+    assert client.get("/api/meta").json()["demo"] is True
+    assert len(client.get("/api/snapshots").json()["totals"]) == demo.DAYS + 1

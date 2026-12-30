@@ -4,22 +4,41 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
-# Override with NETWORTH_DB; defaults to ./data/networth.db relative to where the app is launched.
-DB_PATH = Path(os.environ.get("NETWORTH_DB", "data/networth.db")).resolve()
+# Deliberately outside the repo so financial data can never be committed, and outside
+# ~/Documents so it isn't picked up by iCloud Drive. Override with NETWORTH_DB.
+DEFAULT_DB_PATH = Path.home() / ".networthtracker" / "networth.db"
+DB_PATH = Path(os.environ.get("NETWORTH_DB") or DEFAULT_DB_PATH).expanduser().resolve()
 
-CASH_TYPES = {"Chequing", "Savings"}
+# type -> (group shown in the UI, how it is entered)
+#   security: shares + average cost    balance: one amount    property: current value + price paid
+TYPE_INFO = {
+    "TFSA": ("Registered", "security"),
+    "FHSA": ("Registered", "security"),
+    "RRSP": ("Registered", "security"),
+    "RESP": ("Registered", "security"),
+    "LIRA": ("Registered", "security"),
+    "Non-Registered": ("Investments", "security"),
+    "Crypto": ("Investments", "security"),
+    "Company Shares": ("Company Shares", "security"),
+    "Chequing": ("Cash", "balance"),
+    "Savings": ("Cash", "balance"),
+    "Real Estate": ("Property", "property"),
+    "Vehicle": ("Property", "property"),
+    "Other": ("Other", "property"),
+    "Credit Card": ("Credit Cards", "balance"),
+    "Loan": ("Loans", "balance"),
+    "Mortgage": ("Loans", "balance"),
+}
+ACCOUNT_TYPES = list(TYPE_INFO)
 LIABILITY_TYPES = {"Credit Card", "Loan", "Mortgage"}
-ACCOUNT_TYPES = [
-    "TFSA", "FHSA", "RRSP", "RESP", "Non-Registered", "Chequing", "Savings",
-    "Company Shares", "Crypto", "Real Estate", "Credit Card", "Loan", "Mortgage", "Other",
-]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     type TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS holdings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,7 +76,7 @@ CREATE TABLE IF NOT EXISTS snapshot_accounts (
 
 @contextmanager
 def connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DB_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -71,6 +90,17 @@ def connect():
 def init_db():
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # Databases created before accounts.updated_at existed.
+        if "updated_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(accounts)")}:
+            conn.execute("ALTER TABLE accounts ADD COLUMN updated_at TEXT")
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def touch_account(conn, account_id: int):
+    conn.execute("UPDATE accounts SET updated_at = ? WHERE id = ?", (now(), account_id))
 
 
 def get_fx(conn) -> float:
@@ -103,13 +133,10 @@ def build_summary(conn) -> dict:
             holdings.append({**dict(h), "value": hv, "cost": hc, "gain": hv - hc})
         accounts.append({
             "id": a["id"], "name": a["name"], "type": a["type"],
-            "is_cash": a["type"] in CASH_TYPES, "is_liability": a["type"] in LIABILITY_TYPES,
+            "group": TYPE_INFO[a["type"]][0], "kind": TYPE_INFO[a["type"]][1],
+            "is_liability": a["type"] in LIABILITY_TYPES, "updated_at": a["updated_at"],
             "value": value, "cost": cost, "gain": value - cost, "holdings": holdings,
         })
-
-    by_type: dict[str, float] = {}
-    for a in accounts:
-        by_type[a["type"]] = by_type.get(a["type"], 0.0) + a["value"]
 
     total_value = sum(a["value"] for a in accounts)
     total_cost = sum(a["cost"] for a in accounts)
@@ -119,7 +146,6 @@ def build_summary(conn) -> dict:
         "gain": total_value - total_cost,
         "usdcad": fx,
         "accounts": accounts,
-        "by_type": [{"type": k, "value": v} for k, v in by_type.items()],
     }
 
 
