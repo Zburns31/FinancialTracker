@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Net Worth Tracker</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+</head>
+<body>
+  <header>
+    <h1>Net Worth Tracker</h1>
+    <nav>
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="accounts">Accounts</button>
+      <button class="tab" data-tab="entry">Data Entry</button>
+      <button class="tab" data-tab="spending" disabled title="Coming soon">Spending</button>
+    </nav>
+    <div class="actions">
+      <span id="status" class="muted"></span>
+      <button id="refresh-prices" class="btn">Refresh prices</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="panel active">
+      <div class="cards">
+        <div class="card"><div class="label">Net worth</div><div class="big" id="k-value"></div></div>
+        <div class="card"><div class="label">Cost basis</div><div class="big" id="k-cost"></div></div>
+        <div class="card"><div class="label">Total gain / loss</div><div class="big" id="k-gain"></div></div>
+      </div>
+      <div class="grid">
+        <div class="card wide"><h3>Net worth over time</h3><div class="chart-box"><canvas id="history-chart"></canvas></div></div>
+        <div class="card"><h3>By account type</h3><div class="chart-box"><canvas id="type-chart"></canvas></div></div>
+      </div>
+      <div class="card">
+        <h3>Accounts</h3>
+        <table id="accounts-table"></table>
+      </div>
+    </section>
+
+    <!-- ACCOUNT VIEW -->
+    <section id="tab-accounts" class="panel">
+      <div class="toolbar">
+        <label>Account <select id="account-select"></select></label>
+      </div>
+      <div class="cards" id="account-cards"></div>
+      <div class="grid">
+        <div class="card wide"><h3>Holdings</h3><table id="holdings-table"></table></div>
+        <div class="card"><h3>Allocation</h3><div class="chart-box"><canvas id="alloc-chart"></canvas></div></div>
+      </div>
+      <div class="card"><h3>Account value over time</h3><div class="chart-box"><canvas id="account-history-chart"></canvas></div></div>
+    </section>
+
+    <!-- DATA ENTRY -->
+    <section id="tab-entry" class="panel">
+      <div class="grid two">
+        <div class="card">
+          <h3>Add account</h3>
+          <form id="account-form">
+            <label>Name <input name="name" required placeholder="e.g. Wealthsimple TFSA"></label>
+            <label>Type <select name="type" id="account-type"></select></label>
+            <button class="btn primary">Add account</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3 id="holding-title">Add holding</h3>
+          <form id="holding-form">
+            <input type="hidden" name="id">
+            <label>Account <select name="account_id" id="holding-account" required></select></label>
+            <div id="security-fields">
+              <label>Ticker <input name="symbol" placeholder="XEQT.TO, VFV.TO, AAPL"></label>
+              <label>Name <input name="name" placeholder="optional"></label>
+              <div class="row">
+                <label>Shares <input name="quantity" type="number" step="any" min="0"></label>
+                <label>Avg cost / share <input name="avg_cost" type="number" step="any" min="0"></label>
+              </div>
+              <div class="row">
+                <label>Current price <input name="price" type="number" step="any" min="0"></label>
+                <label>Currency <select name="currency"><option>CAD</option><option>USD</option></select></label>
+              </div>
+              <label class="check"><input name="auto_price" type="checkbox"> Fetch price from Yahoo Finance</label>
+            </div>
+            <div id="cash-fields" hidden>
+              <label>Label <input name="cash_name" placeholder="e.g. Balance"></label>
+              <label>Balance <input name="balance" type="number" step="any"></label>
+            </div>
+            <div class="row">
+              <button class="btn primary">Save</button>
+              <button type="button" class="btn" id="holding-cancel" hidden>Cancel edit</button>
+            </div>
+          </form>
+          <p class="muted small">Tip: Canadian tickers need a <code>.TO</code> suffix (TSX) or <code>.V</code> (TSXV). For
+            credit cards / loans, enter the amount owed as a positive balance — it is subtracted from net worth.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>All accounts &amp; holdings</h3>
+        <div id="entry-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
